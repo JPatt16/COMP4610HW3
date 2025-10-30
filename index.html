@@ -1,0 +1,180 @@
+<!--
+File: index.html
+GUI Assignment: Multiplication Table Generator
+Joshua Patterson, UMass Lowell Computer Science, joshua_patterson@student.uml.edu
+Copyright (c) 2025 by Joshua. All rights reserved.
+updated by JP on October 29, 2025 at 10:07 AM
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Interactive Dynamic Multiplication Table</title>
+  <style>
+    body{font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#000;background:#fff;margin:20px}
+    h1{color:#6b1a1a;margin:0 0 10px 0;font-size:1.4em}
+    .layout{display:flex;align-items:flex-start;gap:18px}
+    fieldset{border:1px solid #999;padding:10px 12px 12px;background:#f8f8f8;min-width:280px}
+    legend{padding:0 6px;font-style:italic;color:#6b1a1a}
+    label{display:inline-block;width:170px;margin:6px 0}
+    input[type="number"]{width:110px;padding:3px;border:1px solid #777;background:#fff}
+    .actions{margin-top:8px}
+    button{padding:4px 10px;border:1px solid #777;background:#e6e6e6;cursor:pointer}
+    button:hover{background:#dadada}
+    .messages{margin-top:8px;min-height:1.1em}
+    .table-scroll{border:1px solid #999;padding:6px;background:#fff;max-height:70vh;overflow:auto}
+    .prod-table{border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
+    .prod-table th,.prod-table td{border:1px solid #777;padding:4px 6px;text-align:right;background:#fff;color:#000}
+    .prod-table thead th{position:sticky;top:0;z-index:3;background:#000;color:#fff;font-weight:700;border-color:#555}
+    .prod-table .stub{position:sticky;left:0;z-index:2;background:#000;color:#fff;font-weight:700;text-align:center;border-color:#555}
+    .prod-table .corner{position:sticky;top:0;left:0;z-index:4;background:#000;color:#fff;text-align:center;font-weight:700;border-color:#555}
+    .prod-table tbody tr:nth-child(even) td{background:#fafafa}
+    .footnote{margin-top:8px}
+    .site-footer{margin-top:16px;font-size:.9em;font-style:italic;text-align:left}
+  </style>
+</head>
+<body>
+  <h1>Sample Looks:</h1>
+
+  <main>
+    <div class="layout">
+      <section>
+        <fieldset>
+          <legend>Please enter the table ranges</legend>
+          <form id="table-form" novalidate>
+            <div>
+              <label for="colStart">Minimum Column Value</label>
+              <input id="colStart" name="colStart" type="number" min="-50" max="50" step="1" required />
+            </div>
+            <div>
+              <label for="colEnd">Maximum Column Value</label>
+              <input id="colEnd" name="colEnd" type="number" min="-50" max="50" step="1" required />
+            </div>
+            <div>
+              <label for="rowStart">Minimum Row Value</label>
+              <input id="rowStart" name="rowStart" type="number" min="-50" max="50" step="1" required />
+            </div>
+            <div>
+              <label for="rowEnd">Maximum Row Value</label>
+              <input id="rowEnd" name="rowEnd" type="number" min="-50" max="50" step="1" required />
+            </div>
+            <div class="actions">
+              <button type="submit">Regenerate Table</button>
+              <button type="button" id="resetBtn">Clear</button>
+            </div>
+            <div id="messages" class="messages" role="status" aria-live="polite"></div>
+          </form>
+        </fieldset>
+      </section>
+
+      <section class="table-scroll">
+        <table id="productTable" class="prod-table" aria-describedby="tableCaption">
+          <caption id="tableCaption" style="position:absolute;left:-9999px;">Dynamically generated multiplication table.</caption>
+        </table>
+      </section>
+    </div>
+
+    <p class="footnote">Table placed in a scrollable container; top row and first column are fixed per HW3 spec.</p>
+  </main>
+
+  <footer class="site-footer">
+    © <span id="year"></span> Joshua Patterson — COMP 4610 GUI I (HW3).
+  </footer>
+
+  <script>
+    (function () {
+      const $ = (sel, ctx = document) => ctx.querySelector(sel);
+      const form = $("#table-form");
+      const messages = $("#messages");
+      const table = $("#productTable");
+      const resetBtn = $("#resetBtn");
+      $("#year").textContent = new Date().getFullYear();
+
+      function showMessage(html, kind = "ok") {
+        messages.textContent = html;
+      }
+
+      function clamp(n) {
+        if (n < -50) return -50;
+        if (n > 50) return 50;
+        return n;
+      }
+
+      function parseInputs() {
+        const raw = {
+          rowStart: $("#rowStart").value.trim(),
+          rowEnd: $("#rowEnd").value.trim(),
+          colStart: $("#colStart").value.trim(),
+          colEnd: $("#colEnd").value.trim(),
+        };
+        for (const [k, v] of Object.entries(raw)) {
+          if (v === "" || isNaN(Number(v))) {
+            throw new Error("Please enter valid integers in all fields.");
+          }
+        }
+        let rs = clamp(parseInt(raw.rowStart, 10));
+        let re = clamp(parseInt(raw.rowEnd, 10));
+        let cs = clamp(parseInt(raw.colStart, 10));
+        let ce = clamp(parseInt(raw.colEnd, 10));
+        if (rs > re) [rs, re] = [re, rs];
+        if (cs > ce) [cs, ce] = [ce, cs];
+        const rows = re - rs + 1;
+        const cols = ce - cs + 1;
+        const maxCells = 20000;
+        if (rows * cols > maxCells) {
+          throw new Error(`That table is too large (${rows}×${cols}). Please narrow the ranges.`);
+        }
+        return { rs, re, cs, ce, rows, cols };
+      }
+
+      function buildTable({ rs, re, cs, ce }) {
+        let thead = "<thead><tr>";
+        thead += `<th class="corner" aria-hidden="true">×</th>`;
+        for (let c = cs; c <= ce; c++) thead += `<th scope="col">${c}</th>`;
+        thead += "</tr></thead>";
+
+        let tbody = "<tbody>";
+        for (let r = rs; r <= re; r++) {
+          tbody += "<tr>";
+          tbody += `<th scope="row" class="stub">${r}</th>`;
+          for (let c = cs; c <= ce; c++) tbody += `<td>${r * c}</td>`;
+          tbody += "</tr>";
+        }
+        tbody += "</tbody>";
+
+        table.innerHTML = `${thead}${tbody}`;
+      }
+
+      function onSubmit(ev) {
+        ev.preventDefault();
+        try {
+          const data = parseInputs();
+          buildTable(data);
+          showMessage(`Generated a ${data.rows} × ${data.cols} table (rows ${data.rs}…${data.re}, cols ${data.cs}…${data.ce}).`);
+        } catch (err) {
+          showMessage(err.message);
+          table.innerHTML = "";
+        }
+      }
+
+      function onReset() {
+        form.reset();
+        table.innerHTML = "";
+        showMessage("Cleared. Enter values and click Regenerate Table.");
+        $("#colStart").focus();
+      }
+
+      form.addEventListener("submit", onSubmit);
+      resetBtn.addEventListener("click", onReset);
+      ["rowStart","rowEnd","colStart","colEnd"].forEach(id=>{
+        document.getElementById(id).addEventListener("keydown",(e)=>{
+          if (e.key === "Enter") { e.preventDefault(); form.requestSubmit(); }
+        });
+      });
+
+      showMessage("Enter integers from −50 to 50. Reversed ranges will be auto-fixed.");
+    })();
+  </script>
+</body>
+</html>
